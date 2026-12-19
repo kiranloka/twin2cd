@@ -1,5 +1,5 @@
-use forge_protocol::{ConnectionStatus, RunnerHeartbeat, DEFAULT_HEARTBEAT_INTERVAL_SECS};
 use forge_common::RunnerId;
+use forge_protocol::{ConnectionStatus, RunnerHeartbeat, DEFAULT_HEARTBEAT_INTERVAL_SECS};
 use tracing::trace;
 
 pub fn interval_secs() -> u64 {

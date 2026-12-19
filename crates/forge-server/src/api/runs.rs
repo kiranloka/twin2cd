@@ -10,7 +10,9 @@ use axum::{
 };
 use forge_common::RunId;
 use forge_core::{JobRun, Run};
-use forge_storage::repos::executions::{self, RunLogRow, WorkflowJobRow, WorkflowRunRow};
+use forge_storage::repos::executions::{
+    self, JobStepView, RunLogRow, WorkflowJobRow, WorkflowRunRow,
+};
 use forge_storage::Permission;
 use forge_workflow::{WorkflowCompiler, WorkflowParser};
 use serde::{Deserialize, Serialize};
@@ -208,6 +210,31 @@ async fn list_jobs(
                         .into(),
                         lease_expires_at: None,
                         idempotency_key: None,
+                        repository: String::new(),
+                        source_ref: String::new(),
+                        commit_sha: String::new(),
+                        execution_spec: String::new(),
+                        steps: job
+                            .steps
+                            .into_iter()
+                            .map(|step| JobStepView {
+                                index: step.index,
+                                name: step.name,
+                                status: match step.status {
+                                    forge_core::StepStatus::Pending => "pending",
+                                    forge_core::StepStatus::Running => "running",
+                                    forge_core::StepStatus::Completed => "completed",
+                                    forge_core::StepStatus::Failed => "failed",
+                                    forge_core::StepStatus::Skipped => "skipped",
+                                    forge_core::StepStatus::Cancelled => "cancelled",
+                                    forge_core::StepStatus::TimedOut => "timed_out",
+                                }
+                                .into(),
+                                started_at: step.started_at_ms.map(|v| (v / 1000) as i64),
+                                finished_at: step.finished_at_ms.map(|v| (v / 1000) as i64),
+                                exit_code: step.exit_code.map(i64::from),
+                            })
+                            .collect(),
                     }
                 })
                 .collect(),
@@ -220,9 +247,47 @@ async fn list_jobs(
     {
         return Err(StatusCode::NOT_FOUND);
     }
-    let rows = executions::list_jobs_for_run(state.storage.pool(), &auth.organization_id, &run_id)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut rows =
+        executions::list_jobs_for_run(state.storage.pool(), &auth.organization_id, &run_id)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    for job in &mut rows {
+        let spec: forge_protocol::JobExecutionSpec =
+            serde_json::from_str(&job.execution_spec).unwrap_or_default();
+        let reports =
+            executions::list_job_steps(state.storage.pool(), &auth.organization_id, &job.job_id)
+                .await
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        job.steps = spec
+            .steps
+            .iter()
+            .enumerate()
+            .map(|(index, step)| {
+                let report = reports
+                    .iter()
+                    .find(|report| report.step_index == index as i64);
+                let status = match report {
+                    Some(report) if report.status == "running" && job.status == "unknown" => {
+                        "unknown"
+                    }
+                    Some(report) => report.status.as_str(),
+                    None if matches!(job.status.as_str(), "completed" | "unknown") => "unknown",
+                    None if matches!(job.status.as_str(), "failed" | "skipped" | "cancelled") => {
+                        "skipped"
+                    }
+                    None => "pending",
+                };
+                JobStepView {
+                    index: index as u32,
+                    name: step.name.clone(),
+                    status: status.into(),
+                    started_at: report.map(|r| r.started_at),
+                    finished_at: report.and_then(|r| (r.finished_at >= 0).then_some(r.finished_at)),
+                    exit_code: report.and_then(|r| (r.finished_at >= 0).then_some(r.exit_code)),
+                }
+            })
+            .collect();
+    }
     Ok(Json(rows))
 }
 

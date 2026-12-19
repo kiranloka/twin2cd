@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/table";
 import { forgeGet, type ForgeRunner } from "@/lib/forge-api";
 import { Info } from "lucide-react";
+import Link from "next/link";
 
 export const metadata = { title: "Runners" };
 
@@ -39,7 +40,7 @@ export default async function RunnersPage() {
       <PageHeader
         title="Runners"
         description="Distributed execution workers. The controller schedules; runners never expose inbound ports."
-        actions={<Button variant="outline">Register runner</Button>}
+        actions={<Button variant="outline" render={<Link href="/runners/new" />}>Register runner</Button>}
       />
 
       <Alert>
@@ -69,8 +70,7 @@ export default async function RunnersPage() {
         <CardHeader>
           <CardTitle>Registered runners</CardTitle>
           <CardDescription>
-            Labels and capacity drive the scheduler. Heartbeats expire after 15s
-            (default).
+            Runners are shown offline when no heartbeat has been received for 45 seconds.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -115,13 +115,13 @@ export default async function RunnersPage() {
                     {runner.active_jobs}/{runner.capacity?.max_concurrent_jobs ?? 0}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">
-                    {runner.last_heartbeat_at ? new Date(runner.last_heartbeat_at).toLocaleString() : "—"}
+                    {runner.last_heartbeat_at ? new Date(Number(runner.last_heartbeat_at) * 1000).toLocaleString() : "—"}
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-          {runners === null && <p className="mt-4 text-sm text-muted-foreground">Connect the dashboard with FORGE_API_URL and FORGE_API_TOKEN to load runners.</p>}
+          {runners === null && <p className="mt-4 text-sm text-muted-foreground">Forge API is unavailable. Start both services with <code>pnpm dev</code> from the repository root, or set <code>FORGE_API_URL</code> and <code>FORGE_API_TOKEN</code> for your deployment.</p>}
         </CardContent>
       </Card>
     </div>

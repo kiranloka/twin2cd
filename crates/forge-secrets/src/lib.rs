@@ -42,7 +42,11 @@ impl SecretsManager {
     }
 
     pub fn get(&self, name: &str) -> Option<String> {
-        self.secrets.read().expect("secrets lock").get(name).cloned()
+        self.secrets
+            .read()
+            .expect("secrets lock")
+            .get(name)
+            .cloned()
     }
 
     pub fn remove(&self, name: &str) -> bool {

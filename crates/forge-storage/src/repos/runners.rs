@@ -2,7 +2,7 @@ use forge_core::ForgeResult;
 use serde::Serialize;
 use sqlx::AnyPool;
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize)]
 pub struct RunnerRow {
     pub id: String,
     pub organization_id: String,
@@ -17,17 +17,47 @@ pub struct RunnerRow {
     pub active_jobs: i64,
 }
 
+#[derive(sqlx::FromRow)]
+struct RunnerDbRow {
+    id: String,
+    organization_id: String,
+    name: String,
+    platform: String,
+    architecture: String,
+    labels_json: String,
+    executors_json: String,
+    capacity_json: String,
+    status: String,
+    last_heartbeat_at: String,
+    active_jobs: i64,
+}
+
 pub async fn list_for_org(pool: &AnyPool, organization_id: &str) -> ForgeResult<Vec<RunnerRow>> {
-    let rows = sqlx::query_as::<_, RunnerRow>(
+    let rows = sqlx::query_as::<_, RunnerDbRow>(
         "SELECT r.id, r.organization_id, r.name, r.platform, r.architecture, r.labels_json, r.executors_json,
-           r.capacity_json, r.status, r.last_heartbeat_at, r.active_jobs
+           r.capacity_json, r.status, COALESCE(r.last_heartbeat_at, ''), r.active_jobs
          FROM runners r WHERE r.organization_id = ? ORDER BY r.name",
     )
     .bind(organization_id)
     .fetch_all(pool)
     .await
     .map_err(|e| forge_core::ForgeError::Storage(e.to_string()))?;
-    Ok(rows)
+    Ok(rows
+        .into_iter()
+        .map(|row| RunnerRow {
+            id: row.id,
+            organization_id: row.organization_id,
+            name: row.name,
+            platform: row.platform,
+            architecture: row.architecture,
+            labels_json: row.labels_json,
+            executors_json: row.executors_json,
+            capacity_json: row.capacity_json,
+            status: row.status,
+            last_heartbeat_at: (!row.last_heartbeat_at.is_empty()).then_some(row.last_heartbeat_at),
+            active_jobs: row.active_jobs,
+        })
+        .collect())
 }
 
 pub async fn upsert(
@@ -46,7 +76,6 @@ pub async fn upsert(
         "INSERT INTO runners (id, organization_id, name, platform, architecture, labels_json, executors_json, capacity_json, max_concurrent_jobs, status, last_heartbeat_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'online', ?)
          ON CONFLICT(id) DO UPDATE SET
-           name = excluded.name,
            platform = excluded.platform,
            architecture = excluded.architecture,
            labels_json = excluded.labels_json,

@@ -73,6 +73,7 @@ impl RunnerControl for RunnerControlService {
                 Ok(value) => value,
                 Err(_) => return,
             };
+            let supports_project_secrets = registration.supports_project_secrets;
             let executors = match serde_json::to_string(&registration.executors) {
                 Ok(value) => value,
                 Err(_) => return,
@@ -163,6 +164,13 @@ impl RunnerControl for RunnerControlService {
                                     &log.run_id, &log.stream, &log.line,
                                 ).await.map_err(|_| Status::internal("log append failed"))
                             }
+                            runner_frame::Payload::Step(step) => {
+                                forge_storage::repos::executions::report_job_step(
+                                    state.storage.pool(), &record.organization_id, &runner_id,
+                                    &step.job_id, &step.idempotency_key, step.step_index,
+                                    step.finished, step.exit_code,
+                                ).await.map_err(|_| Status::internal("step report failed"))
+                            }
                             runner_frame::Payload::Registration(_) => {
                                 Err(Status::invalid_argument("registration is only valid as the first frame"))
                             }
@@ -189,13 +197,26 @@ impl RunnerControl for RunnerControlService {
                             DEFAULT_JOB_LEASE_TTL_SECS, &idempotency_key,
                         ).await {
                             Ok(Some(job)) => {
+                                let project_secrets = match load_job_secrets(&state, &record.organization_id, &job.job_id, &job.execution_spec).await {
+                                    Ok(values) if values.is_empty() || (supports_project_secrets && std::env::var_os("FORGE_GRPC_TLS_CERT").is_some() && std::env::var_os("FORGE_GRPC_TLS_KEY").is_some()) => values,
+                                    _ => {
+                                        let _ = forge_storage::repos::executions::append_run_log(state.storage.pool(), &record.organization_id, &runner_id, &job.run_id, "stderr", "Project secrets require a compatible runner, configured encryption key, and TLS.").await;
+                                        let _ = forge_storage::repos::executions::complete_job(state.storage.pool(), &record.organization_id, &runner_id, &job.job_id, &idempotency_key, 1).await;
+                                        continue;
+                                    }
+                                };
                                 let assignment = JobAssignment {
                                     job_id: job.job_id,
                                     run_id: job.run_id,
                                     name: job.name,
                                     command: job.command,
+                                    repository: job.repository,
+                                    source_ref: job.source_ref,
+                                    commit_sha: job.commit_sha,
+                                    execution_spec_json: job.execution_spec,
                                     lease_ttl_secs: DEFAULT_JOB_LEASE_TTL_SECS,
                                     idempotency_key,
+                                    project_secrets,
                                 };
                                 if sender.send(Ok(ControllerFrame {
                                     payload: Some(forge_protocol::v1::controller_frame::Payload::Assignment(assignment)),
@@ -218,12 +239,85 @@ impl RunnerControl for RunnerControlService {
     }
 }
 
+pub(crate) async fn load_job_secrets(
+    state: &AppState,
+    organization_id: &str,
+    job_id: &str,
+    execution_spec: &str,
+) -> Result<std::collections::HashMap<String, String>, Box<dyn std::error::Error + Send + Sync>> {
+    let project: Option<String> = sqlx::query_scalar("SELECT COALESCE(r.project_id, '') FROM workflow_jobs j JOIN workflow_runs r ON r.run_id = j.run_id AND r.organization_id = j.organization_id WHERE j.organization_id = ? AND j.job_id = ?")
+        .bind(organization_id).bind(job_id).fetch_optional(state.storage.pool()).await?;
+    let Some(project) = project.filter(|p| !p.is_empty()) else {
+        return Ok(Default::default());
+    };
+    let mut names = std::collections::HashSet::new();
+    let mut remaining = execution_spec;
+    while let Some(start) = remaining.find("${{") {
+        remaining = &remaining[start + 3..];
+        let Some(end) = remaining.find("}}") else {
+            break;
+        };
+        let expression = remaining[..end].trim();
+        if let Some((namespace, name)) = expression.split_once('.') {
+            let name = name.trim();
+            if namespace.trim() == "secrets"
+                && !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+            {
+                names.insert(name.to_owned());
+            }
+        }
+        remaining = &remaining[end + 2..];
+    }
+    let mut result = std::collections::HashMap::new();
+    for name in names {
+        let encrypted: Option<String> = sqlx::query_scalar("SELECT ciphertext FROM project_secrets WHERE organization_id = ? AND project_id = ? AND name = ?")
+            .bind(organization_id).bind(&project).bind(&name).fetch_optional(state.storage.pool()).await?;
+        if let Some(encrypted) = encrypted {
+            result.insert(
+                name.clone(),
+                crate::secret_crypto::decrypt(organization_id, &project, &name, &encrypted)?,
+            );
+        }
+    }
+    Ok(result)
+}
+
 pub async fn serve(
     state: AppState,
     address: std::net::SocketAddr,
-) -> Result<(), tonic::transport::Error> {
-    tonic::transport::Server::builder()
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut server = tonic::transport::Server::builder();
+    match (
+        std::env::var("FORGE_GRPC_TLS_CERT"),
+        std::env::var("FORGE_GRPC_TLS_KEY"),
+    ) {
+        (Ok(cert), Ok(key)) => {
+            let identity = tonic::transport::Identity::from_pem(
+                tokio::fs::read(cert).await?,
+                tokio::fs::read(key).await?,
+            );
+            server =
+                server.tls_config(tonic::transport::ServerTlsConfig::new().identity(identity))?;
+        }
+        (Err(_), Err(_))
+            if std::env::var("FORGE_ENV").unwrap_or_else(|_| "development".into())
+                == "development" =>
+        {
+            tracing::warn!("runner gRPC is plaintext in development");
+        }
+        _ => {
+            return Err(
+                "FORGE_GRPC_TLS_CERT and FORGE_GRPC_TLS_KEY are required outside development"
+                    .into(),
+            )
+        }
+    }
+    server
         .add_service(RunnerControlServer::new(RunnerControlService { state }))
         .serve(address)
-        .await
+        .await?;
+    Ok(())
 }

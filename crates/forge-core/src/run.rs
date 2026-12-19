@@ -101,6 +101,8 @@ impl Run {
             started_at_ms: None,
             finished_at_ms: None,
             error: None,
+            stdout: String::new(),
+            stderr: String::new(),
         }
     }
 }

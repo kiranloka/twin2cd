@@ -1,5 +1,5 @@
-pub mod dispatcher;
 pub mod cron;
+pub mod dispatcher;
 pub mod leases;
 pub mod policies;
 pub mod queue;

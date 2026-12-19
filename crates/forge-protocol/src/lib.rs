@@ -2,6 +2,7 @@
 
 use forge_common::{JobId, RunnerId};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 pub mod v1 {
     tonic::include_proto!("forge.protocol.v1");
@@ -19,6 +20,33 @@ pub struct RunnerRegistration {
     pub labels: Vec<String>,
     pub executors: Vec<String>,
     pub capacity: RunnerCapacity,
+}
+
+/// Workflow template sent to an authenticated runner. Secret expressions remain
+/// unresolved until they are evaluated on the runner host.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct JobExecutionSpec {
+    #[serde(default)]
+    pub workflow_env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub variables: BTreeMap<String, String>,
+    #[serde(default)]
+    pub job_env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub steps: Vec<WorkflowStep>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct WorkflowStep {
+    pub name: String,
+    #[serde(default)]
+    pub run: Option<String>,
+    #[serde(default)]
+    pub uses: Option<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub timeout_minutes: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -62,6 +90,11 @@ pub struct JobAssignment {
     pub idempotency_key: String,
     pub name: String,
     pub command: String,
+    pub repository: String,
+    pub source_ref: String,
+    pub commit_sha: String,
+    #[serde(default)]
+    pub execution_spec: JobExecutionSpec,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -53,7 +53,7 @@ export default async function ExecutionsPage() {
               ))}
             </TableBody>
           </Table>
-          {runs === null && <p className="mt-4 text-sm text-muted-foreground">Connect the dashboard with FORGE_API_URL and FORGE_API_TOKEN to load runs.</p>}
+          {runs === null && <p className="mt-4 text-sm text-muted-foreground">Forge API is unavailable. Start both services with <code>pnpm dev</code> from the repository root, or set <code>FORGE_API_URL</code> and <code>FORGE_API_TOKEN</code> for your deployment.</p>}
         </CardContent>
       </Card>
     </div>

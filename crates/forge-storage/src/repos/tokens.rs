@@ -11,8 +11,12 @@ pub struct ApiTokenRecord {
 }
 
 pub async fn find_by_hash(pool: &AnyPool, token_hash: &str) -> ForgeResult<Option<ApiTokenRecord>> {
-    let row: Option<(String, String, String, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT id, organization_id, role, runner_id, expires_at FROM api_tokens WHERE token_hash = ? LIMIT 1",
+    // SQLx Any cannot reliably decode a dynamic SQL NULL into Option<T> for
+    // every backend. Normalize nullable fields to empty strings, then map
+    // empty values back to None below.
+    let row: Option<(String, String, String, String, String)> = sqlx::query_as(
+        "SELECT id, organization_id, role, COALESCE(runner_id, ''), COALESCE(expires_at, '')
+         FROM api_tokens WHERE token_hash = ? LIMIT 1",
     )
     .bind(token_hash)
     .fetch_optional(pool)
@@ -22,7 +26,8 @@ pub async fn find_by_hash(pool: &AnyPool, token_hash: &str) -> ForgeResult<Optio
     let now = unix_now();
     Ok(
         row.and_then(|(id, organization_id, role, runner_id, expires_at)| {
-            if let Some(expiry) = expires_at.as_deref() {
+            if !expires_at.is_empty() {
+                let expiry = expires_at.as_str();
                 if expiry.parse::<u64>().map_or(true, |expiry| expiry <= now) {
                     return None;
                 }
@@ -31,7 +36,7 @@ pub async fn find_by_hash(pool: &AnyPool, token_hash: &str) -> ForgeResult<Optio
                 id,
                 organization_id,
                 role,
-                runner_id,
+                runner_id: (!runner_id.is_empty()).then_some(runner_id),
             })
         }),
     )

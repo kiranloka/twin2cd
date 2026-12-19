@@ -14,7 +14,10 @@ impl WorkflowGraph {
 
         for (job_id, job) in &document.jobs {
             for need in &job.needs {
-                edges.entry(need.as_str()).or_default().push(job_id.as_str());
+                edges
+                    .entry(need.as_str())
+                    .or_default()
+                    .push(job_id.as_str());
                 if let Some(deg) = in_degree.get_mut(job_id.as_str()) {
                     *deg += 1;
                 }

@@ -13,7 +13,16 @@ message RunnerFrame {
     JobLeaseRenewal lease_renewal = 3;
     JobCompletionReport completion = 4;
     RunLogLine log = 5;
+    JobStepReport step = 6;
   }
+}
+
+message JobStepReport {
+  string job_id = 1;
+  string idempotency_key = 2;
+  uint32 step_index = 3;
+  bool finished = 4;
+  int32 exit_code = 5;
 }
 
 message RunnerRegistration {
@@ -26,6 +35,7 @@ message RunnerRegistration {
   uint32 cpu = 7;
   uint32 memory_mb = 8;
   uint32 max_concurrent_jobs = 9;
+  bool supports_project_secrets = 10;
 }
 
 message RunnerHeartbeat {
@@ -70,7 +80,12 @@ message JobAssignment {
   string name = 3;
   uint64 lease_ttl_secs = 4;
   string idempotency_key = 5;
-    string command = 6;
+  string command = 6;
+  string repository = 7;
+  string source_ref = 8;
+  string commit_sha = 9;
+  string execution_spec_json = 10;
+  map<string, string> project_secrets = 11;
 }
 
 message OperationResult {

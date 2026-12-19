@@ -3,9 +3,9 @@ pub mod rbac;
 pub mod repos;
 pub mod runs;
 
-use config::{DatabaseBackend, database_url_from_env};
+use config::{database_url_from_env, DatabaseBackend};
 use forge_core::ForgeResult;
-use sqlx::{AnyPool, any::AnyPoolOptions};
+use sqlx::{any::AnyPoolOptions, AnyPool};
 use std::time::Duration;
 use tracing::info;
 

@@ -132,6 +132,14 @@ async fn register_runner(
         return Err(StatusCode::CONFLICT);
     }
 
+    forge_storage::repos::runners::set_offline(
+        state.storage.pool(),
+        &auth.organization_id,
+        &body.runner_id,
+    )
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
     let _ = forge_storage::repos::audit::write(
         state.storage.pool(),
         &auth.organization_id,
@@ -201,11 +209,45 @@ async fn next_job(
     )
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if let Some(job) = &job {
+        let secrets = crate::grpc::load_job_secrets(
+            &state,
+            &auth.organization_id,
+            &job.job_id,
+            &job.execution_spec,
+        )
+        .await;
+        if !matches!(secrets, Ok(ref values) if values.is_empty()) {
+            let _ = forge_storage::repos::executions::append_run_log(
+                state.storage.pool(),
+                &auth.organization_id,
+                runner_id,
+                &job.run_id,
+                "stderr",
+                "Project secrets require a TLS-enabled gRPC runner.",
+            )
+            .await;
+            let _ = forge_storage::repos::executions::complete_job(
+                state.storage.pool(),
+                &auth.organization_id,
+                runner_id,
+                &job.job_id,
+                &idempotency_key,
+                1,
+            )
+            .await;
+            return Ok(Json(None));
+        }
+    }
     Ok(Json(job.map(|job| JobAssignment {
         job_id: JobId::new(job.job_id),
         run_id: job.run_id,
         name: job.name,
         command: job.command,
+        repository: job.repository,
+        source_ref: job.source_ref,
+        commit_sha: job.commit_sha,
+        execution_spec: serde_json::from_str(&job.execution_spec).unwrap_or_default(),
         lease_ttl_secs: DEFAULT_JOB_LEASE_TTL_SECS,
         idempotency_key,
     })))

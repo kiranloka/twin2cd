@@ -1,6 +1,6 @@
 mod middleware;
 
-pub use middleware::{AuthContext, require_auth, require_permission};
+pub use middleware::{require_auth, require_permission, AuthContext};
 
 use sha2::{Digest, Sha256};
 

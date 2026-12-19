@@ -35,8 +35,8 @@ impl WorkflowValidator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::WorkflowParser;
     use crate::graph::WorkflowGraph;
+    use crate::parser::WorkflowParser;
 
     #[test]
     fn rejects_unknown_dependency() {

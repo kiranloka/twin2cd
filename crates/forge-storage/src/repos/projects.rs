@@ -2,7 +2,7 @@ use forge_core::ForgeResult;
 use serde::Serialize;
 use sqlx::AnyPool;
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ProjectRow {
     pub id: String,
     pub name: String,
@@ -13,11 +13,22 @@ pub struct ProjectRow {
     pub workflow_count: i64,
 }
 
+#[derive(sqlx::FromRow)]
+struct ProjectDbRow {
+    id: String,
+    name: String,
+    slug: String,
+    repository: String,
+    default_branch: String,
+    last_run_at: i64,
+    workflow_count: i64,
+}
+
 pub async fn list_for_org(pool: &AnyPool, organization_id: &str) -> ForgeResult<Vec<ProjectRow>> {
-    sqlx::query_as::<_, ProjectRow>(
+    let rows = sqlx::query_as::<_, ProjectDbRow>(
         "SELECT p.id, p.name, p.slug, p.repository, p.default_branch,
-           (SELECT MAX(r.created_at) FROM workflow_runs r
-             WHERE r.organization_id = p.organization_id AND r.project_id = p.id) AS last_run_at,
+           COALESCE((SELECT MAX(r.created_at) FROM workflow_runs r
+             WHERE r.organization_id = p.organization_id AND r.project_id = p.id), -1) AS last_run_at,
            (SELECT COUNT(*) FROM workflow_definitions w
              WHERE w.organization_id = p.organization_id AND w.project_id = p.id) AS workflow_count
          FROM projects p WHERE p.organization_id = ? ORDER BY p.name",
@@ -25,7 +36,19 @@ pub async fn list_for_org(pool: &AnyPool, organization_id: &str) -> ForgeResult<
     .bind(organization_id)
     .fetch_all(pool)
     .await
-    .map_err(storage_error)
+    .map_err(storage_error)?;
+    Ok(rows
+        .into_iter()
+        .map(|row| ProjectRow {
+            id: row.id,
+            name: row.name,
+            slug: row.slug,
+            repository: row.repository,
+            default_branch: row.default_branch,
+            last_run_at: (row.last_run_at >= 0).then_some(row.last_run_at),
+            workflow_count: row.workflow_count,
+        })
+        .collect())
 }
 
 pub async fn create(

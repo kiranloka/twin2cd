@@ -1,4 +1,9 @@
-use axum::{extract::State, http::StatusCode, routing::post, Extension, Json, Router};
+use axum::{
+    extract::{Query, State},
+    http::StatusCode,
+    routing::{get, post},
+    Extension, Json, Router,
+};
 use forge_workflow::{WorkflowCompiler, WorkflowParser};
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -23,7 +28,44 @@ pub fn public_routes() -> Router<crate::state::AppState> {
 pub fn protected_routes() -> Router<crate::state::AppState> {
     Router::new()
         .route("/api/v1/workflows/run", post(start_workflow_run))
-        .route("/api/v1/workflows", post(save_workflow))
+        .route("/api/v1/workflows", get(list_workflows).post(save_workflow))
+}
+
+#[derive(Deserialize)]
+struct WorkflowQuery {
+    project_id: String,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct SavedWorkflow {
+    workflow_id: String,
+    name: String,
+    yaml: String,
+    version: i32,
+}
+
+async fn list_workflows(
+    State(state): State<crate::state::AppState>,
+    Extension(auth): Extension<crate::auth::AuthContext>,
+    Query(query): Query<WorkflowQuery>,
+) -> Result<Json<Vec<SavedWorkflow>>, StatusCode> {
+    if !crate::auth::require_permission(auth.role, forge_storage::Permission::ReadOrganization) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let belongs = forge_storage::repos::projects::belongs_to_org(
+        state.storage.pool(),
+        &auth.organization_id,
+        &query.project_id,
+    )
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    if !belongs {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let rows = sqlx::query_as::<_, SavedWorkflow>("SELECT workflow_id, name, yaml, version FROM workflow_definitions WHERE organization_id = ? AND project_id = ? ORDER BY name")
+        .bind(&auth.organization_id).bind(&query.project_id).fetch_all(state.storage.pool()).await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(rows))
 }
 
 #[derive(Debug, Deserialize)]
@@ -130,7 +172,8 @@ async fn start_workflow_run(
     Json(body): Json<StartRunRequest>,
 ) -> Result<(StatusCode, Json<StartRunResponse>), StatusCode> {
     let document = WorkflowParser::parse_str(&body.yaml).map_err(|_| StatusCode::BAD_REQUEST)?;
-    let compiled = WorkflowCompiler::compile(document).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let compiled =
+        WorkflowCompiler::compile(document.clone()).map_err(|_| StatusCode::BAD_REQUEST)?;
     if let Some(project_id) = body.project_id.as_deref() {
         let belongs = forge_storage::repos::projects::belongs_to_org(
             state.storage.pool(),
@@ -156,6 +199,7 @@ async fn start_workflow_run(
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     for (index, job_id) in compiled.graph.order.iter().enumerate() {
+        let database_job_id = format!("{run_id}_{index}");
         let command = compiled
             .document
             .jobs
@@ -168,16 +212,62 @@ async fn start_workflow_run(
                     .join("\n")
             })
             .unwrap_or_default();
+        let execution_spec = compiled
+            .document
+            .jobs
+            .get(job_id)
+            .map(|spec| {
+                let execution_spec = forge_protocol::JobExecutionSpec {
+                    workflow_env: compiled.document.environment.clone(),
+                    variables: compiled.document.variables.clone(),
+                    job_env: spec.env.clone(),
+                    steps: spec
+                        .steps
+                        .iter()
+                        .map(|step| forge_protocol::WorkflowStep {
+                            name: step.name.clone(),
+                            run: step.run.clone(),
+                            uses: step.uses.clone(),
+                            env: step.env.clone(),
+                            timeout_minutes: step.timeout_minutes,
+                        })
+                        .collect(),
+                };
+                serde_json::to_string(&execution_spec).unwrap_or_default()
+            })
+            .unwrap_or_default();
         forge_storage::repos::executions::create_job(
             state.storage.pool(),
             &auth.organization_id,
             &run_id,
-            &format!("{run_id}_{index}"),
+            &database_job_id,
             job_id,
             &command,
+            &execution_spec,
         )
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        if let Some(spec) = compiled.document.jobs.get(job_id) {
+            for prerequisite in &spec.needs {
+                let Some(prerequisite_index) = compiled
+                    .graph
+                    .order
+                    .iter()
+                    .position(|key| key == prerequisite)
+                else {
+                    continue;
+                };
+                forge_storage::repos::executions::create_job_dependency(
+                    state.storage.pool(),
+                    &auth.organization_id,
+                    &run_id,
+                    &database_job_id,
+                    &format!("{run_id}_{prerequisite_index}"),
+                )
+                .await
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            }
+        }
     }
     let _ = forge_storage::repos::audit::write(
         state.storage.pool(),

@@ -1,5 +1,6 @@
 import { PageHeader } from "@/components/dashboard/page-header";
 import { Button } from "@/components/ui/button";
+import Link from "next/link";
 import {
   Card,
   CardContent,
@@ -26,7 +27,7 @@ export default async function ProjectsPage() {
       <PageHeader
         title="Projects"
         description="Connect repositories, set default branches, and scope workflows."
-        actions={<Button>New project</Button>}
+        actions={<Button render={<Link href="/projects/new" />}>New project</Button>}
       />
       <Card>
         <CardHeader>
@@ -49,17 +50,17 @@ export default async function ProjectsPage() {
             <TableBody>
               {(projects ?? []).map((project) => (
                 <TableRow key={project.id}>
-                  <TableCell className="font-medium">{project.name}</TableCell>
+                  <TableCell className="font-medium"><Link className="underline-offset-4 hover:underline" href={`/workflows?project=${encodeURIComponent(project.id)}`}>{project.name}</Link></TableCell>
                   <TableCell className="font-mono text-xs text-muted-foreground">
                     {project.repository}
                   </TableCell>
                   <TableCell>{project.default_branch}</TableCell>
-                  <TableCell className="text-right tabular-nums">—</TableCell>
-                  <TableCell className="text-muted-foreground text-sm">—</TableCell>
+                  <TableCell className="text-right tabular-nums">{project.workflow_count}</TableCell>
+                  <TableCell className="text-muted-foreground text-sm">{project.last_run_at ? new Date(project.last_run_at * 1000).toLocaleString() : "No runs yet"}</TableCell>
                 </TableRow>
               ))}
               {projects?.length === 0 && <TableRow><TableCell colSpan={5} className="text-muted-foreground">No projects yet.</TableCell></TableRow>}
-              {projects === null && <TableRow><TableCell colSpan={5} className="text-muted-foreground">Connect the dashboard with FORGE_API_URL and FORGE_API_TOKEN to load projects.</TableCell></TableRow>}
+              {projects === null && <TableRow><TableCell colSpan={5} className="text-muted-foreground">Forge API is unavailable. Start both services with <code>pnpm dev</code> from the repository root, or set <code>FORGE_API_URL</code> and <code>FORGE_API_TOKEN</code> for your deployment.</TableCell></TableRow>}
             </TableBody>
           </Table>
         </CardContent>

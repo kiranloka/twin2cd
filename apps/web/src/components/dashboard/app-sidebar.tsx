@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
@@ -16,7 +16,6 @@ import {
 } from "@/components/ui/sidebar";
 import { mainNav, resourcesNav, settingsNav } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
-import { AudioWaveform } from "lucide-react";
 
 function NavGroup({
   label,
@@ -62,34 +61,27 @@ function NavGroup({
 
 export function AppSidebar() {
   return (
-    <Sidebar collapsible="none" variant="sidebar" className="border-r border-sidebar-border">
-      <SidebarHeader className="h-[62px] justify-center border-b border-sidebar-border px-4">
-        <div className="flex items-center gap-2.5">
-          <span className="grid size-8 place-items-center rounded-lg bg-foreground text-background">
-            <AudioWaveform className="size-4" />
-          </span>
-          <div className="min-w-0">
-            <p className="text-sm font-semibold leading-tight tracking-tight">Forge</p>
-            <p className="text-[11px] leading-tight text-muted-foreground">Workflow platform</p>
+    <Sidebar collapsible="none" variant="sidebar" className="h-auto min-h-svh border-r border-sidebar-border">
+      <SidebarHeader className="h-[110px] shrink-0 border-b border-sidebar-border p-0">
+        <div className="grid h-full w-full place-items-center bg-sidebar">
+          <div className="relative aspect-[3/2] w-1/2 overflow-hidden">
+            <Image
+              src="/forge-logo.png"
+              alt="Forge"
+              fill
+              sizes="128px"
+              className="scale-[1.25] object-contain dark:invert"
+              priority
+            />
           </div>
         </div>
       </SidebarHeader>
       <SidebarContent>
         <div className="pt-3" />
-        <NavGroup label="Workspace" items={mainNav} />
+        <NavGroup label="Platform" items={mainNav} />
         <NavGroup label="Resources" items={resourcesNav} />
         <NavGroup label="Settings" items={settingsNav} />
       </SidebarContent>
-      <SidebarFooter className="border-t border-sidebar-border p-4">
-        <div className="flex items-center justify-between text-xs">
-          <span className="text-muted-foreground">Workspace</span>
-          <span className="rounded-md border border-border px-1.5 py-0.5 font-medium text-foreground">Free</span>
-        </div>
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
-          <div className="h-full w-[38%] rounded-full bg-foreground" />
-        </div>
-        <p className="mt-2 text-[11px] text-muted-foreground">38% of monthly run minutes used</p>
-      </SidebarFooter>
     </Sidebar>
   );
 }

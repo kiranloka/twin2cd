@@ -11,16 +11,22 @@ pub struct BillingAccountRow {
 }
 
 pub async fn ensure_free(pool: &AnyPool, organization_id: &str) -> ForgeResult<BillingAccountRow> {
-    let existing = sqlx::query_as::<_, BillingAccountRow>(
-        "SELECT organization_id, plan, stripe_customer_id, updated_at FROM billing_accounts WHERE organization_id = ?",
+    let existing: Option<(String, String, String, String)> = sqlx::query_as(
+        "SELECT organization_id, plan, COALESCE(stripe_customer_id, ''), updated_at
+         FROM billing_accounts WHERE organization_id = ?",
     )
     .bind(organization_id)
     .fetch_optional(pool)
     .await
     .map_err(|e| forge_core::ForgeError::Storage(e.to_string()))?;
 
-    if let Some(row) = existing {
-        return Ok(row);
+    if let Some((organization_id, plan, stripe_customer_id, updated_at)) = existing {
+        return Ok(BillingAccountRow {
+            organization_id,
+            plan,
+            stripe_customer_id: (!stripe_customer_id.is_empty()).then_some(stripe_customer_id),
+            updated_at,
+        });
     }
 
     let updated_at = utc_now();

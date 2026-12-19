@@ -2,12 +2,14 @@ pub mod compiler;
 pub mod expressions;
 pub mod graph;
 pub mod parser;
+pub mod triggers;
 pub mod validator;
 
 pub use compiler::{CompiledWorkflow, WorkflowCompiler};
 pub use expressions::{contains_expression, evaluate_template, ExpressionContext};
 pub use graph::WorkflowGraph;
 pub use parser::WorkflowParser;
+pub use triggers::matches_push;
 pub use validator::WorkflowValidator;
 
 #[cfg(test)]

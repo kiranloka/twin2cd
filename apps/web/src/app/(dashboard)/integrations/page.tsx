@@ -1,5 +1,4 @@
 import { PageHeader } from "@/components/dashboard/page-header";
-import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -7,9 +6,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import {
   Table,
   TableBody,
@@ -19,13 +15,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { mockGitCheckout } from "@/lib/mock-data";
 import { Badge } from "@/components/ui/badge";
 import { forgeGet } from "@/lib/forge-api";
 
 export const metadata = { title: "Integrations" };
 
-type WebhookDelivery = { delivery_id: string; event: string; received_at: string };
+type WebhookDelivery = { delivery_id: string; event: string; received_at: string; outcome: string; detail: string };
 
 export default async function IntegrationsPage() {
   const deliveries = await forgeGet<WebhookDelivery[]>("webhooks/deliveries");
@@ -33,8 +28,7 @@ export default async function IntegrationsPage() {
     <div className="flex flex-col gap-8">
       <PageHeader
         title="Integrations"
-        description="GitHub webhooks trigger workflows. Git checkout defaults apply to forge/git-checkout actions."
-        actions={<Button>Connect GitHub</Button>}
+        description="GitHub webhook deliveries and runner checkout information."
       />
 
       <Tabs defaultValue="webhooks">
@@ -52,31 +46,16 @@ export default async function IntegrationsPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-6">
-              <div className="grid gap-4 rounded-lg border border-border p-4 md:grid-cols-2">
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="hook-url">Payload URL</Label>
-                  <Input
-                    id="hook-url"
-                    readOnly
-                    value="https://forge.example.com/hooks/github"
-                  />
-                </div>
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="hook-secret">Webhook secret</Label>
-                  <Input
-                    id="hook-secret"
-                    type="password"
-                    placeholder="••••••••••••"
-                    readOnly
-                  />
-                </div>
-              </div>
+              <p className="text-sm text-muted-foreground">
+                Configure a GitHub webhook with JSON content and push events. Set the same webhook secret on GitHub and the Forge server.
+              </p>
+              <div className="space-y-2"><p className="text-sm font-medium">Production payload URL</p><code className="block break-all rounded-md border bg-muted/30 p-3 text-sm">https://twin2cd.reviate0.com/hooks/github</code></div>
               <Table>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Event</TableHead>
                     <TableHead>Delivery ID</TableHead>
-                    <TableHead>Status</TableHead>
+                    <TableHead>Result</TableHead>
                     <TableHead>Received</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -85,9 +64,7 @@ export default async function IntegrationsPage() {
                     <TableRow key={delivery.delivery_id}>
                       <TableCell><Badge variant="secondary" className="font-normal">{delivery.event}</Badge></TableCell>
                       <TableCell className="font-mono text-xs">{delivery.delivery_id}</TableCell>
-                      <TableCell>
-                        <Badge variant="default">Accepted</Badge>
-                      </TableCell>
+                      <TableCell><span className="capitalize">{delivery.outcome}</span>{delivery.detail && <p className="text-xs text-muted-foreground">{delivery.detail}</p>}</TableCell>
                       <TableCell className="text-sm text-muted-foreground">
                         {new Date(Number(delivery.received_at) * 1000).toLocaleString()}
                       </TableCell>
@@ -96,7 +73,7 @@ export default async function IntegrationsPage() {
                   {deliveries?.length === 0 && <TableRow><TableCell colSpan={4} className="text-muted-foreground">No GitHub deliveries received.</TableCell></TableRow>}
                 </TableBody>
               </Table>
-              {deliveries === null && <p className="text-sm text-muted-foreground">Connect the dashboard with FORGE_API_URL and FORGE_API_TOKEN to load deliveries.</p>}
+              {deliveries === null && <p className="text-sm text-muted-foreground">Forge API is unavailable. Start both services with <code>pnpm dev</code> from the repository root, or set <code>FORGE_API_URL</code> and <code>FORGE_API_TOKEN</code> for your deployment.</p>}
             </CardContent>
           </Card>
         </TabsContent>
@@ -106,40 +83,10 @@ export default async function IntegrationsPage() {
             <CardHeader>
               <CardTitle>Git checkout defaults</CardTitle>
               <CardDescription>
-                Used by <code className="text-xs">forge/git-checkout</code> steps.
-                Shallow clones reduce data transfer on self-hosted runners.
+                Runners check out the revision recorded on each run. Checkout settings
+                are configured on the runner.
               </CardDescription>
             </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Project</TableHead>
-                    <TableHead>Ref</TableHead>
-                    <TableHead>Depth</TableHead>
-                    <TableHead>Submodules</TableHead>
-                    <TableHead>LFS</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {mockGitCheckout.map((row) => (
-                    <TableRow key={row.project}>
-                      <TableCell className="font-medium">{row.project}</TableCell>
-                      <TableCell className="font-mono text-xs">{row.default_ref}</TableCell>
-                      <TableCell className="tabular-nums">
-                        {row.fetch_depth === 0 ? "full" : row.fetch_depth}
-                      </TableCell>
-                      <TableCell>
-                        <Switch checked={row.submodules} disabled aria-label="Submodules" />
-                      </TableCell>
-                      <TableCell>
-                        <Switch checked={row.lfs} disabled aria-label="Git LFS" />
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
           </Card>
         </TabsContent>
       </Tabs>

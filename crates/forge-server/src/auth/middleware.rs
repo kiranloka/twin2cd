@@ -1,11 +1,11 @@
 use crate::auth::hash_token;
 use crate::state::AppState;
 use axum::{
-    Json,
     extract::{Request, State},
-    http::{StatusCode, header::AUTHORIZATION},
+    http::{header::AUTHORIZATION, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
+    Json,
 };
 use forge_storage::repos::tokens;
 use forge_storage::{Permission, Role};

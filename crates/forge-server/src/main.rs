@@ -2,6 +2,7 @@ mod api;
 mod auth;
 mod grpc;
 mod middleware;
+mod secret_crypto;
 mod state;
 
 use axum::middleware::from_fn;
